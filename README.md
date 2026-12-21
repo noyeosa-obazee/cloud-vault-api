@@ -11,6 +11,7 @@ A beginner Node.js and Express REST API that serves vault items (`note` and `lin
 
 ```text
 cloudvault-api/
+├──data.js
 ├── .gitignore
 ├── package.json
 ├──routes/
