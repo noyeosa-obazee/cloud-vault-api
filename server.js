@@ -1,5 +1,5 @@
 import express from "express";
-import itemRoutes from "./routes/itemRoutes.js";
+import itemRoutes from "./routes/items.js";
 import { items } from "./data.js";
 
 const app = express();
@@ -7,6 +7,18 @@ const PORT = 3000;
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+const requestLogger = (req, res, next) => {
+  const timestamp = new Date().toISOString();
+  const method = req.method;
+  const url = req.originalUrl;
+
+  console.log(`[${timestamp}] ${method} ${url}`);
+
+  next();
+};
+
+app.use(requestLogger);
 
 app.get("/api", (req, res) => {
   res.status(200).json({ message: "CloudVault API is running" });
