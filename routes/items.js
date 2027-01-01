@@ -1,19 +1,84 @@
 import { Router } from "express";
-import { items } from "../data.js";
+import db from "../db.js";
 
 const router = Router();
 
-router.get("/", (req, res) => {
-  if (req.query.type) {
-    const filteredItems = items.filter((item) => item.type === req.query.type);
-    return res.status(200).json(filteredItems);
+const parsePositiveInteger = (value, defaultValue) => {
+  if (value === undefined) {
+    return defaultValue;
   }
-  return res.status(200).json(items);
+
+  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) {
+    return null;
+  }
+
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+};
+
+router.get("/", (req, res) => {
+  const { type, search } = req.query;
+  const page = parsePositiveInteger(req.query.page, 1);
+  const limit = parsePositiveInteger(req.query.limit, 10);
+
+  if (page === null) {
+    return res.status(400).json({ error: "Page must be a positive integer" });
+  }
+
+  if (limit === null) {
+    return res.status(400).json({ error: "Limit must be a positive integer" });
+  }
+
+  if (type !== undefined && typeof type !== "string") {
+    return res.status(400).json({ error: "Type must be a single value" });
+  }
+
+  if (search !== undefined && typeof search !== "string") {
+    return res.status(400).json({ error: "Search must be a single value" });
+  }
+
+  const offset = (page - 1) * limit;
+  if (!Number.isSafeInteger(offset)) {
+    return res
+      .status(400)
+      .json({ error: "Page and limit result in an invalid offset" });
+  }
+
+  const conditions = [];
+  const parameters = [];
+
+  if (type) {
+    conditions.push("type = ?");
+    parameters.push(type);
+  }
+
+  if (search !== undefined) {
+    conditions.push("title LIKE ?");
+    parameters.push(`%${search}%`);
+  }
+
+  const whereClause = conditions.length
+    ? `WHERE ${conditions.join(" AND ")}`
+    : "";
+  const total = db
+    .prepare(`SELECT COUNT(*) AS total FROM items ${whereClause}`)
+    .get(...parameters).total;
+  const items = db
+    .prepare(
+      `SELECT id, title, type, content FROM items ${whereClause} ORDER BY id LIMIT ? OFFSET ?`,
+    )
+    .all(...parameters, limit, offset);
+
+  return res.status(200).json({ page, limit, total, items });
 });
 
 router.get("/:id", (req, res) => {
   const id = Number(req.params.id);
-  const item = items.find((item) => item.id === id);
+  const item = Number.isSafeInteger(id)
+    ? db
+        .prepare("SELECT id, title, type, content FROM items WHERE id = ?")
+        .get(id)
+    : undefined;
 
   if (!item) {
     return res.status(404).json({ error: "Item not found" });
@@ -50,21 +115,17 @@ router.post("/", (req, res) => {
     }
   }
 
-  const newItem = {
-    id: items.length + 1,
-    title,
-    type,
-    content,
-  };
-  items.push(newItem);
+  const result = db
+    .prepare("INSERT INTO items (title, type, content) VALUES (?, ?, ?)")
+    .run(title, type, content);
+  const newItem = { id: result.lastInsertRowid, title, type, content };
   return res.status(201).json(newItem);
 });
 
 router.put("/:id", (req, res) => {
   const id = Number(req.params.id);
-  const itemIndex = items.findIndex((item) => item.id === id);
 
-  if (itemIndex === -1) {
+  if (!Number.isSafeInteger(id)) {
     return res.status(404).json({ error: "Item not found" });
   }
 
@@ -95,19 +156,33 @@ router.put("/:id", (req, res) => {
     }
   }
 
-  items[itemIndex] = { ...items[itemIndex], title, type, content };
-  return res.status(200).json(items[itemIndex]);
+  const result = db
+    .prepare("UPDATE items SET title = ?, type = ?, content = ? WHERE id = ?")
+    .run(title, type, content, id);
+
+  if (result.changes === 0) {
+    return res.status(404).json({ error: "Item not found" });
+  }
+
+  const updatedItem = db
+    .prepare("SELECT id, title, type, content FROM items WHERE id = ?")
+    .get(id);
+  return res.status(200).json(updatedItem);
 });
 
 router.delete("/:id", (req, res) => {
   const id = Number(req.params.id);
-  const itemIndex = items.findIndex((item) => item.id === id);
 
-  if (itemIndex === -1) {
+  if (!Number.isSafeInteger(id)) {
     return res.status(404).json({ error: "Item not found" });
   }
 
-  items.splice(itemIndex, 1);
+  const result = db.prepare("DELETE FROM items WHERE id = ?").run(id);
+
+  if (result.changes === 0) {
+    return res.status(404).json({ error: "Item not found" });
+  }
+
   return res.status(200).json({ message: "Item deleted successfully" });
 });
 

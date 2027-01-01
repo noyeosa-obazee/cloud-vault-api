@@ -1,6 +1,6 @@
 import express from "express";
 import itemRoutes from "./routes/items.js";
-import { items } from "./data.js";
+import db from "./db.js";
 
 const app = express();
 const PORT = 3000;
@@ -25,12 +25,25 @@ app.get("/api", (req, res) => {
 });
 
 app.get("/api/stats", (req, res) => {
-  const notesCount = items.filter((item) => item.type === "note").length;
-  const linksCount = items.filter((item) => item.type === "link").length;
+  const counts = db
+    .prepare("SELECT type, COUNT(*) AS count FROM items GROUP BY type")
+    .all();
+  const notesCount = counts.find((row) => row.type === "note")?.count ?? 0;
+  const linksCount = counts.find((row) => row.type === "link")?.count ?? 0;
   res.json({ notesCount, linksCount });
 });
 
 app.use("/api/items", itemRoutes);
+
+app.use((err, req, res, next) => {
+  console.error(err);
+
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  return res.status(500).json({ error: "Internal server error" });
+});
 
 app.listen(PORT, () => {
   console.log(`Server is listening on port: ${PORT}`);
