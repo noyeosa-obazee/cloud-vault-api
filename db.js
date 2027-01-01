@@ -16,4 +16,15 @@ db.exec(`
   )
 `);
 
+const hasCreatedAt = db
+  .pragma("table_info(items)")
+  .some((column) => column.name === "created_at");
+
+if (!hasCreatedAt) {
+  db.transaction(() => {
+    db.exec("ALTER TABLE items ADD COLUMN created_at TEXT NOT NULL DEFAULT ''");
+    db.exec("UPDATE items SET created_at = datetime('now') WHERE created_at = ''");
+  })();
+}
+
 export default db;

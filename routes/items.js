@@ -17,7 +17,7 @@ const parsePositiveInteger = (value, defaultValue) => {
 };
 
 router.get("/", (req, res) => {
-  const { type, search } = req.query;
+  const { type, search, sort } = req.query;
   const page = parsePositiveInteger(req.query.page, 1);
   const limit = parsePositiveInteger(req.query.limit, 10);
 
@@ -35,6 +35,15 @@ router.get("/", (req, res) => {
 
   if (search !== undefined && typeof search !== "string") {
     return res.status(400).json({ error: "Search must be a single value" });
+  }
+
+  if (
+    sort !== undefined &&
+    (typeof sort !== "string" || (sort !== "newest" && sort !== "oldest"))
+  ) {
+    return res
+      .status(400)
+      .json({ error: "Sort must be either 'newest' or 'oldest'" });
   }
 
   const offset = (page - 1) * limit;
@@ -60,12 +69,18 @@ router.get("/", (req, res) => {
   const whereClause = conditions.length
     ? `WHERE ${conditions.join(" AND ")}`
     : "";
+  const orderClause =
+    sort === "newest"
+      ? "ORDER BY created_at DESC, id DESC"
+      : sort === "oldest"
+        ? "ORDER BY created_at ASC, id ASC"
+        : "ORDER BY id ASC";
   const total = db
     .prepare(`SELECT COUNT(*) AS total FROM items ${whereClause}`)
     .get(...parameters).total;
   const items = db
     .prepare(
-      `SELECT id, title, type, content FROM items ${whereClause} ORDER BY id LIMIT ? OFFSET ?`,
+      `SELECT id, title, type, content, created_at FROM items ${whereClause} ${orderClause} LIMIT ? OFFSET ?`,
     )
     .all(...parameters, limit, offset);
 
@@ -76,7 +91,9 @@ router.get("/:id", (req, res) => {
   const id = Number(req.params.id);
   const item = Number.isSafeInteger(id)
     ? db
-        .prepare("SELECT id, title, type, content FROM items WHERE id = ?")
+        .prepare(
+          "SELECT id, title, type, content, created_at FROM items WHERE id = ?",
+        )
         .get(id)
     : undefined;
 
@@ -116,9 +133,15 @@ router.post("/", (req, res) => {
   }
 
   const result = db
-    .prepare("INSERT INTO items (title, type, content) VALUES (?, ?, ?)")
+    .prepare(
+      "INSERT INTO items (title, type, content, created_at) VALUES (?, ?, ?, datetime('now'))",
+    )
     .run(title, type, content);
-  const newItem = { id: result.lastInsertRowid, title, type, content };
+  const newItem = db
+    .prepare(
+      "SELECT id, title, type, content, created_at FROM items WHERE id = ?",
+    )
+    .get(result.lastInsertRowid);
   return res.status(201).json(newItem);
 });
 
@@ -165,7 +188,9 @@ router.put("/:id", (req, res) => {
   }
 
   const updatedItem = db
-    .prepare("SELECT id, title, type, content FROM items WHERE id = ?")
+    .prepare(
+      "SELECT id, title, type, content, created_at FROM items WHERE id = ?",
+    )
     .get(id);
   return res.status(200).json(updatedItem);
 });
